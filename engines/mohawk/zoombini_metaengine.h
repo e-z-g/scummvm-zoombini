@@ -336,6 +336,8 @@ public:
 	static constexpr const char *kActionToggleHelpDialogNarration = "TG_HLP_DLG_NAR";
 	/** v2.0US only: Toggle touch-sense behavior. */
 	static constexpr const char *kActionToggleTouchSense = "TG_TSENSE";
+	/** Open the current puzzle's notes (Allergic Cliffs rule, Pizza Pass table). */
+	static constexpr const char *kActionPuzzleNotes = "PUZ_NOTES";
 	/** Enter practice mode. */
 	static constexpr const char *kActionPracticeMode = "PRACTICE";
 	/** Start a new game. */

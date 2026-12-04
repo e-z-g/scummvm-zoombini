@@ -182,6 +182,8 @@ public:
 	bool debugCanReplayActiveHelpSound() const { return _activeHelpSoundId.hasId(); }
 	/** Replay the page-owned help sound for F1 input. */
 	virtual bool replayActiveHelpSound();
+	/** Open this puzzle's F3 note-taking aid (a ScummVM addition); false if it has none. */
+	virtual bool openLearningAid() { return false; }
 
 protected:
 	/** Handle a page-owned built-in debug key before shared retail shortcuts. */

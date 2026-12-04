@@ -787,6 +787,7 @@ void ZoombiniPuzzlePizza::generateToppingSet() {
 // Distribute toppings among the active troll orders.
 // ---------------------------------------------------------------------------
 void ZoombiniPuzzlePizza::distributeToppings() {
+	_notes.clear();
 	for (int16 i = 0; i < ARRAYSIZE(_arnoToppings); i++) {
 		_arnoToppings[i] = false;
 		_willaToppings[i] = false;
@@ -1482,6 +1483,24 @@ ZmbEventHandleResult ZoombiniPuzzlePizza::onLButtonDown(const Common::Point &abs
 		return ZmbEventHandleResult::kPassthrough;
 
 	return ZmbEventHandleResult::kPassthrough;
+}
+
+bool ZoombiniPuzzlePizza::openLearningAid() {
+	// The rows are the toppings this level's machine offers; level 2 offers
+	// no cheese although cheese sits inside its slot range.
+	Common::Array<int> toppings;
+	for (int i = 0; i < _machineToppingSlotCount; i++) {
+		if (_puzzleLevel == kPuzzleLevel2 && i == kToppingKindCheese04)
+			continue;
+		toppings.push_back(i);
+	}
+	int trollCount = 1;
+	if (kPuzzleLevel3 <= _puzzleLevel)
+		trollCount = 3;
+	else if (kPuzzleLevel2 <= _puzzleLevel)
+		trollCount = 2;
+	runPizzaNotesDialog(_vm, _notes, trollCount, toppings);
+	return true;
 }
 
 ZmbEventHandleResult ZoombiniPuzzlePizza::onKeyDown(const Common::KeyState &kbd, bool kbdRepeat) {

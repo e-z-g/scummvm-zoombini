@@ -223,6 +223,8 @@ void ZoombiniPuzzleBridge::initStates() {
 	_pendingRejectReactionCode = RejectReactionCode::kNone00;
 	_pendingCliffLaneFeatureId = 0;
 	_rejectCrossingSnoidId = 0;
+	_ruleGuess.clear();
+	_rejectSightings.clear();
 	_lastRejectReactionCode = RejectReactionCode::kNotRecordedMinus01;
 	_lastRejectSnoidScrsId = -1;
 	_rejectedSnoidPickupEnabled = false;
@@ -690,6 +692,47 @@ void ZoombiniPuzzleBridge::buildTraitTollTable() {
 	debugC(3, MohawkEngine_Zoombini::kDebugPage02, "bridge: generated level %d with %d allergy rule entries", _puzzleLevel, _allergyRuleEntryCount);
 	for (int i = 0; i < _allergyRuleEntryCount; i++)
 		debugC(4, MohawkEngine_Zoombini::kDebugPage02, "bridge: allergy rule %d has trait kind %d and value %d", i, _allergyRuleTraitKindCodes[i], _allergyRuleTraitValues[i]);
+}
+
+bool ZoombiniPuzzleBridge::openLearningAid() {
+	// What the player has seen: every Zoombini standing on the far side, and
+	// every one sneezed back and not yet across (a sneeze from one bridge shows
+	// it belongs on the other).
+	Common::Array<ZoombiniCliffsSighting> seen;
+	Common::Array<int16> seenIds;
+	const int16 *arrivedIds[2] = {_upperLaneArrivedSnoidIds, _lowerLaneArrivedSnoidIds};
+	const int16 arrivedCounts[2] = {_upperLaneArrivalCount, _lowerLaneArrivalCount};
+	for (int lane = 0; lane < 2; lane++) {
+		for (int16 i = 0; i < arrivedCounts[lane]; i++) {
+			const ZmbSnoid *snoid = getSnoid(arrivedIds[lane][i]);
+			if (!snoid)
+				continue;
+			seen.push_back({snoid->_name, snoid->_trait, lane == 0});
+			seenIds.push_back(arrivedIds[lane][i]);
+		}
+	}
+	for (const RejectSighting &reject : _rejectSightings) {
+		if (Common::find(seenIds.begin(), seenIds.end(), reject._snoidId) != seenIds.end())
+			continue;
+		const ZmbSnoid *snoid = getSnoid(reject._snoidId);
+		if (!snoid)
+			continue;
+		seen.push_back({snoid->_name, snoid->_trait, !reject._fromUpper});
+		seenIds.push_back(reject._snoidId);
+	}
+
+	// The cliffs' own rule goes to the dialog only once nobody is left to send,
+	// so it cannot be used to test a Zoombini before it crosses.
+	Common::Array<bool> cliffsSendUpper;
+	const bool allAcross = _pageLoadedZmbCount <= _upperLaneArrivalCount + _lowerLaneArrivalCount;
+	if (allAcross || 6 <= _failedCrossingCount) {
+		cliffsSendUpper.resize(ZmbTrait::SNOID_MAX);
+		for (int idx = 0; idx < ZmbTrait::SNOID_MAX; idx++)
+			cliffsSendUpper[idx] = !testTraitMatch(zoombiniTraitFromIndex(idx), BridgeLane::kUpper01);
+	}
+
+	runCliffsRuleDialog(_vm, _ruleGuess, seen, cliffsSendUpper);
+	return true;
 }
 
 int16 ZoombiniPuzzleBridge::bridgeLaneToIdx(BridgeLane lane) {
@@ -1261,6 +1304,9 @@ void ZoombiniPuzzleBridge::processLaneStepEvent(ZmbFeature *snoidFeature, int16 
 		// Start the throw/trait script while keeping the crossing lock active.
 		// Play snoid trait display script.
 		startRejectThrowScript(snoid);
+		// The sneeze is what the player sees: note it for the F3 rule check.
+		if (_activeCrossingLane == BridgeLane::kUpper01 || _activeCrossingLane == BridgeLane::kLower02)
+			_rejectSightings.push_back({static_cast<int16>(snoid->getId()), _activeCrossingLane == BridgeLane::kUpper01});
 		break;
 	}
 	case kLaneEventCode020_FinishRejectTraitScript:

@@ -206,6 +206,10 @@ ZmbEventHandleResult ZoombiniInteractive::onKeyDown(const Common::KeyState &kbd,
 				return ZmbEventHandleResult::kConsumed;
 			}
 			break;
+		case Common::KEYCODE_F3: // Puzzle notes - ScummVM addition
+			if (kbd.hasFlags(0) && !_vm->hasDialogOpened() && openLearningAid())
+				return ZmbEventHandleResult::kConsumed;
+			break;
 		default:
 			break;
 		}

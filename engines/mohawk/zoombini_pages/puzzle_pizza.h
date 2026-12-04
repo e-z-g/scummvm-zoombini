@@ -24,6 +24,7 @@
 
 #include "common/hashmap.h"
 
+#include "mohawk/zoombini_learning_aids.h"
 #include "mohawk/zoombini_pages/puzzle_base.h"
 
 namespace Mohawk {
@@ -79,6 +80,8 @@ public:
 	ZmbEventHandleResult onKeyDown(const Common::KeyState &kbd, bool kbdRepeat) override;
 	/** Update topping, order, and delivery hover feedback. */
 	ZmbEventHandleResult onMouseMove(const Common::Point &absPos, const Common::Point &relPos) override;
+	/** Open the player's Yes/No table of what each troll wants. */
+	bool openLearningAid() override;
 
 protected:
 	/** Interpolate the carried meal overlay with the Postman's position during delivery. */
@@ -693,6 +696,8 @@ private:
 	bool _willaToppings[kToppingKindCount] = {};
 	/** Toppings requested by Shyler. */
 	bool _shylerToppings[kToppingKindCount] = {};
+	/** The player's F3 table (a ScummVM addition), cleared with each new set of orders. */
+	ZoombiniPizzaNotes _notes;
 	/** Machine selection captured for the delivery currently being evaluated. */
 	bool _submittedMealToppings[kToppingKindCount] = {};
 	/** Live topping-button selection used to prepare the next meal. */

@@ -22,6 +22,7 @@
 #ifndef MOHAWK_ZOOMBINI_PAGES_PUZZLE_BRIDGE_H
 #define MOHAWK_ZOOMBINI_PAGES_PUZZLE_BRIDGE_H
 
+#include "mohawk/zoombini_learning_aids.h"
 #include "mohawk/zoombini_pages/puzzle_base.h"
 
 namespace Mohawk {
@@ -81,6 +82,8 @@ public:
 	ZmbEventHandleResult onMouseMove(const Common::Point &absPos, const Common::Point &relPos) override;
 	/** Resolve a dropped Zoombini into a lane or return position. */
 	void endDrag(const Common::Point &dropPos) override;
+	/** Open the player's rule for the cliffs, checked against the Zoombinis seen so far. */
+	bool openLearningAid() override;
 
 protected:
 	/** Allergic Cliffs actions accepted by the built-in debug console and keyboard dispatcher. */
@@ -544,6 +547,17 @@ protected:
 	uint16 _pendingCliffLaneFeatureId = 0;
 	/** Whether the player may pick up the rejected Snoid before its automatic return completes. */
 	bool _rejectedSnoidPickupEnabled = false;
+
+	// --- Rule notes (a ScummVM addition) ---
+	/** The rule the player has written so far in the F3 dialog. */
+	ZoombiniCliffsRule _ruleGuess;
+	/** A Zoombini the cliffs sneezed back, and from which bridge. */
+	struct RejectSighting {
+		int16 _snoidId;
+		bool _fromUpper;
+	};
+	/** Every Zoombini the player has seen sneezed back, in order. */
+	Common::Array<RejectSighting> _rejectSightings;
 	/** Whether the sixth-rejection cliff collapse must be installed after the current render pass. */
 	bool _terminalCliffTransitionPending = false;
 	/** Number of celebration SCRSes requested by the arrival thresholds. */

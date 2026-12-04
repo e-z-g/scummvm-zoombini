@@ -471,6 +471,8 @@ private:
 	// --- Topping toggle & submit ---
 	/** Toggle one topping in the currently prepared meal. */
 	void handleToppingToggle(int16 toppingIdx);
+	/** Note a troll's reaction to the submitted meal for the F3 order check. */
+	void recordTasting(TrollOrderLine orderLine, SubmittedMealClassification classification);
 	/** Submit the current pizza for delivery evaluation. */
 	void handleSubmit();
 
@@ -696,8 +698,10 @@ private:
 	bool _willaToppings[kToppingKindCount] = {};
 	/** Toppings requested by Shyler. */
 	bool _shylerToppings[kToppingKindCount] = {};
-	/** The player's F3 table (a ScummVM addition), cleared with each new set of orders. */
+	/** The player's F3 table and orders (a ScummVM addition), cleared with each new set of orders. */
 	ZoombiniPizzaNotes _notes;
+	/** Every meal the player has watched a troll taste since the orders were made. */
+	Common::Array<ZoombiniPizzaTasting> _tastings;
 	/** Machine selection captured for the delivery currently being evaluated. */
 	bool _submittedMealToppings[kToppingKindCount] = {};
 	/** Live topping-button selection used to prepare the next meal. */

@@ -38,7 +38,12 @@ class MohawkEngine_Zoombini;
  * the player anything the game has not already shown them.
  */
 
-/** A rule of the Allergic Cliffs' kind: Zoombinis with any listed trait take one bridge, the rest the other. */
+/**
+ * A rule of the Allergic Cliffs' kind: Zoombinis with any listed trait (or,
+ * with @ref _allRequired, every listed trait) take one bridge, the rest the
+ * other. The cliffs themselves only ever use "any"; "every" is there so the
+ * tool does not give that away.
+ */
 struct ZoombiniCliffsRule {
 	static constexpr int kSlotCount = 5;
 	/** Trait kind of each slot (ZmbTrait::TraitKind), or -1 for an empty slot. */
@@ -46,6 +51,8 @@ struct ZoombiniCliffsRule {
 	byte _values[kSlotCount];
 	/** Whether Zoombinis with a listed trait take the top bridge. */
 	bool _listedGoUpper = true;
+	/** Whether a Zoombini needs every listed trait (AND) rather than any one (OR). */
+	bool _allRequired = false;
 
 	ZoombiniCliffsRule() { clear(); }
 	void clear();
@@ -77,7 +84,7 @@ int zoombiniTraitIndex(const ZmbTrait &trait);
 /** The trait set with index @p idx. */
 ZmbTrait zoombiniTraitFromIndex(int idx);
 
-/** The player's marks in the Pizza Pass table. */
+/** The player's marks in the Pizza Pass table, and the orders the player has written. */
 struct ZoombiniPizzaNotes {
 	enum Mark : byte {
 		kBlank = 0,
@@ -87,18 +94,44 @@ struct ZoombiniPizzaNotes {
 	static constexpr int kTrollCount = 3;
 	static constexpr int kToppingCount = 8;
 	byte _marks[kTrollCount][kToppingCount];
+	/** Each troll's order as the player wrote it: bit i for topping i. */
+	byte _orders[kTrollCount];
 
 	ZoombiniPizzaNotes() { clear(); }
 	void clear();
+	void clearMarks();
+	void clearOrders();
+};
+
+/** A meal the player has watched a troll taste. */
+struct ZoombiniPizzaTasting {
+	/** What the troll did, as the player sees it. */
+	enum Reaction : byte {
+		/** Threw it away: it has a topping the troll does not want. */
+		kThrown = 0,
+		/** Asked for more: every topping is wanted, but some are missing. */
+		kMore = 1,
+		/** Ate it: exactly the order. */
+		kEaten = 2
+	};
+	byte _troll;
+	/** Bit i for topping i. */
+	byte _meal;
+	Reaction _reaction;
+
+	/** What a troll with @p order would do with @p meal. */
+	static Reaction react(byte order, byte meal);
 };
 
 /**
- * Let the player mark @p notes. @p trollCount trolls (Arno, Willa, Shyler, in
- * that order) are at the table; @p toppings lists the topping indices this
- * level's machine offers, in ZoombiniPuzzlePizza::ToppingKind order.
+ * Let the player mark @p notes and write each troll's order. @p trollCount
+ * trolls (Arno, Willa, Shyler, in that order) are at the table; @p toppings
+ * lists the topping indices this level's machine offers, in
+ * ZoombiniPuzzlePizza::ToppingKind order; a written order is checked only
+ * against @p tastings.
  */
 void runPizzaNotesDialog(MohawkEngine_Zoombini *vm, ZoombiniPizzaNotes &notes, int trollCount,
-						 const Common::Array<int> &toppings);
+						 const Common::Array<int> &toppings, const Common::Array<ZoombiniPizzaTasting> &tastings);
 
 } // End of namespace Mohawk
 

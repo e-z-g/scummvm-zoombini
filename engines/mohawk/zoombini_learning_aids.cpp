@@ -295,6 +295,7 @@ private:
 enum {
 	kCmdCliffsSlot = 'CLS0', // + slot
 	kCmdCliffsSwap = 'CLSW',
+	kCmdCliffsJoin = 'CLJN',
 	kCmdCliffsCheck = 'CLCK',
 	kCmdCliffsClear = 'CLCL'
 };
@@ -325,8 +326,8 @@ public:
 		_else = new GUI::StaticTextWidget(this, 0, 0, 1, 1, Common::U32String("ELSE"), Graphics::kTextAlignLeft);
 		for (int i = 0; i < ZoombiniCliffsRule::kSlotCount; i++) {
 			if (0 < i)
-				_ors.push_back(new GUI::StaticTextWidget(this, 0, 0, 1, 1, Common::U32String("or"), Graphics::kTextAlignCenter,
-														 Common::U32String(), GUI::ThemeEngine::kFontStyleNormal));
+				_ors.push_back(new GUI::ButtonWidget(this, 0, 0, 1, 1, Common::U32String("or"),
+													 Common::U32String("Click to switch between \"or\" and \"and\""), kCmdCliffsJoin));
 			_slots.push_back(new GUI::PicButtonWidget(this, 0, 0, 1, 1, false, Common::U32String("Click to choose a trait"), kCmdCliffsSlot + i));
 		}
 		for (int i = 0; i < 2; i++) {
@@ -350,7 +351,7 @@ public:
 		const Metrics m;
 		const int iconW = m.px(_icons[0]->w) + 2 * m.gap, iconH = m.px(_icons[0]->h) + 2 * m.gap;
 		const int labelW = g_gui.getStringWidth("ELSE") + 2 * m.gap;
-		const int orW = g_gui.getStringWidth("or") + 2 * m.gap;
+		const int orW = g_gui.getStringWidth("and") + 6 * m.gap;
 		const int slotsW = ZoombiniCliffsRule::kSlotCount * iconW + (ZoombiniCliffsRule::kSlotCount - 1) * orW;
 		const int laneW = _bridges[0] ? m.px(_bridges[0]->w) + 2 * m.gap : m.buttonW;
 		const int laneH = _bridges[0] ? m.px(_bridges[0]->h) + 2 * m.gap : m.rowH;
@@ -369,8 +370,8 @@ public:
 		for (int i = 0; i < ZoombiniCliffsRule::kSlotCount; i++) {
 			const int x = m.margin + labelW + i * (iconW + orW);
 			if (0 < i) {
-				_ors[i - 1]->setPos(x - orW, y + (iconH - m.lineH) / 2);
-				_ors[i - 1]->setSize(orW, m.lineH);
+				_ors[i - 1]->setPos(x - orW + m.gap, y + (iconH - m.rowH) / 2);
+				_ors[i - 1]->setSize(orW - 2 * m.gap, m.rowH);
 			}
 			_slots[i]->setPos(x, y);
 			_slots[i]->setSize(iconW, iconH);
@@ -403,6 +404,9 @@ public:
 	void handleCommand(GUI::CommandSender *sender, uint32 cmd, uint32 data) override {
 		if (kCmdCliffsSlot <= cmd && cmd < kCmdCliffsSlot + ZoombiniCliffsRule::kSlotCount) {
 			editSlot(cmd - kCmdCliffsSlot);
+		} else if (cmd == kCmdCliffsJoin) {
+			_guess._allRequired = !_guess._allRequired;
+			edited();
 		} else if (cmd == kCmdCliffsSwap) {
 			_guess._listedGoUpper = !_guess._listedGoUpper;
 			edited();
@@ -457,8 +461,10 @@ private:
 			const bool visible = i <= filled;
 			_slots[i]->setVisible(visible);
 			_slots[i]->setButtonDisplay(true);
-			if (0 < i)
+			if (0 < i) {
 				_ors[i - 1]->setVisible(i < filled);
+				_ors[i - 1]->setLabel(Common::U32String(_guess._allRequired ? "and" : "or"));
+			}
 			if (visible && i < filled) {
 				const int idx = _guess._kinds[i] * 5 + _guess._values[i] - 1;
 				_slots[i]->setGfx(_icons[2 * idx], GUI::kPicButtonStateEnabled, true);
@@ -558,7 +564,7 @@ private:
 	GUI::StaticTextWidget *_if;
 	GUI::StaticTextWidget *_then;
 	GUI::StaticTextWidget *_else;
-	Common::Array<GUI::StaticTextWidget *> _ors;
+	Common::Array<GUI::ButtonWidget *> _ors;
 	Common::Array<GUI::PicButtonWidget *> _slots;
 	GUI::PicButtonWidget *_lanes[2];
 	Common::Array<GUI::StaticTextWidget *> _results;
@@ -571,13 +577,42 @@ private:
 
 enum {
 	kCmdPizzaMark = 'PZ00', // + troll * kToppingCount + topping
-	kCmdPizzaClear = 'PZCL'
+	kCmdPizzaClear = 'PZCL',
+	kCmdPizzaOrders = 'PZOR',
+	kCmdOrderSlot = 'PO00', // + troll * kOrderSlotCount + slot
+	kCmdOrderCheck = 'POCK',
+	kCmdOrderClear = 'POCL',
+	kCmdPickTopping = 'PT00', // + topping
+	kCmdRemoveTopping = 'PTRM'
 };
+
+/** Most toppings one troll can want: level 2 can give Willa all six. */
+constexpr int kOrderSlotCount = 6;
 
 const char *const kTrollNames[ZoombiniPizzaNotes::kTrollCount] = {"Arno", "Willa", "Shyler"};
 const char *const kToppingNames[ZoombiniPizzaNotes::kToppingCount] = {
 	"Olives", "Green peppers", "Pepperoni", "Mushrooms", "Cheese", "Cherry", "Whipped cream", "Chocolate sauce"};
 const char *const kMarkLabels[3] = {"", "Yes", "No"};
+const char *const kToppingPhrases[ZoombiniPizzaNotes::kToppingCount] = {
+	"olives", "green peppers", "pepperoni", "mushrooms", "cheese", "a cherry", "whipped cream", "chocolate sauce"};
+
+/** "the pizza with olives and cheese", or "the meal with ..." once there is a sundae in it. */
+Common::String describeMeal(byte meal) {
+	Common::Array<const char *> parts;
+	for (int i = 0; i < ZoombiniPizzaNotes::kToppingCount; i++) {
+		if (meal & (1 << i))
+			parts.push_back(kToppingPhrases[i]);
+	}
+	if (parts.empty())
+		return "the plain pizza";
+	Common::String s = (meal & 0xE0) ? "the meal with " : "the pizza with ";
+	for (uint i = 0; i < parts.size(); i++) {
+		if (0 < i)
+			s += (i + 1 == parts.size()) ? " and " : ", ";
+		s += parts[i];
+	}
+	return s;
+}
 
 // PIZZA.MHK: the machine's topping buttons are tBMP 7000 frames 69-84, a
 // plain and a pressed frame for each topping in ToppingKind order. Each
@@ -587,13 +622,344 @@ constexpr uint kFirstToppingButtonFrame = 69;
 const uint16 kTrollBitmapIds[ZoombiniPizzaNotes::kTrollCount] = {8000, 9000, 10000};
 constexpr uint kTrollStandingFrame = 1;
 
+/** The machine's topping buttons for this level; closes with the choice. */
+class ZoombiniToppingPickDialog : public GUI::Dialog {
+public:
+	static constexpr int kCancelled = -2;
+	static constexpr int kRemoved = -1;
+
+	ZoombiniToppingPickDialog(const Common::Array<int> &toppings, const Common::Array<Graphics::Surface *> &pictures, bool canRemove)
+		: GUI::Dialog(0, 0, 1, 1), _toppings(toppings), _pictures(pictures) {
+		_title = new GUI::StaticTextWidget(this, 0, 0, 1, 1, Common::U32String("Choose a topping"), Graphics::kTextAlignCenter);
+		for (int topping : _toppings) {
+			GUI::PicButtonWidget *button = new GUI::PicButtonWidget(this, 0, 0, 1, 1, false, Common::U32String(kToppingNames[topping]), kCmdPickTopping + topping);
+			button->setButtonDisplay(true);
+			_buttons.push_back(button);
+		}
+		_remove = new GUI::ButtonWidget(this, 0, 0, 1, 1, Common::U32String("Remove"), Common::U32String(), kCmdRemoveTopping);
+		_cancel = new GUI::ButtonWidget(this, 0, 0, 1, 1, Common::U32String("Cancel"), Common::U32String(), GUI::kCloseCmd);
+		_remove->setEnabled(canRemove);
+	}
+
+	int getResult() const { return _result; }
+
+	void open() override {
+		GUI::Dialog::open();
+		for (uint i = 0; i < _buttons.size(); i++) {
+			if (_pictures[_toppings[i]])
+				_buttons[i]->setGfx(_pictures[_toppings[i]], GUI::kPicButtonStateEnabled, true);
+		}
+	}
+
+	void reflowLayout() override {
+		const Metrics m;
+		const int cellW = m.px(60), cellH = m.px(40);
+		const int columns = 4;
+		const int rows = (_buttons.size() + columns - 1) / columns;
+		const int gridW = columns * cellW + (columns - 1) * m.gap;
+		const int innerW = MAX(gridW, 2 * m.buttonW + m.gap);
+		_w = 2 * m.margin + innerW;
+		_h = 2 * m.margin + m.lineH + 2 * m.gap + rows * (cellH + m.gap) + 2 * m.gap + m.rowH;
+		centreInOverlay(_w, _h, _x, _y);
+		_title->setPos(m.margin, m.margin);
+		_title->setSize(innerW, m.lineH);
+		const int gridX = m.margin + (innerW - gridW) / 2, gridY = m.margin + m.lineH + 2 * m.gap;
+		for (uint i = 0; i < _buttons.size(); i++) {
+			_buttons[i]->setPos(gridX + (i % columns) * (cellW + m.gap), gridY + (i / columns) * (cellH + m.gap));
+			_buttons[i]->setSize(cellW, cellH);
+		}
+		const int footerY = _h - m.margin - m.rowH;
+		_remove->setPos(m.margin, footerY);
+		_remove->setSize(m.buttonW, m.rowH);
+		_cancel->setPos(_w - m.margin - m.buttonW, footerY);
+		_cancel->setSize(m.buttonW, m.rowH);
+		GUI::Dialog::reflowLayout();
+	}
+
+	void handleCommand(GUI::CommandSender *sender, uint32 cmd, uint32 data) override {
+		if (kCmdPickTopping <= cmd && cmd < kCmdPickTopping + ZoombiniPizzaNotes::kToppingCount) {
+			_result = cmd - kCmdPickTopping;
+			close();
+		} else if (cmd == kCmdRemoveTopping) {
+			_result = kRemoved;
+			close();
+		} else {
+			GUI::Dialog::handleCommand(sender, cmd, data);
+		}
+	}
+
+private:
+	const Common::Array<int> &_toppings;
+	const Common::Array<Graphics::Surface *> &_pictures;
+	int _result = kCancelled;
+	GUI::StaticTextWidget *_title;
+	Common::Array<GUI::PicButtonWidget *> _buttons;
+	GUI::ButtonWidget *_remove;
+	GUI::ButtonWidget *_cancel;
+};
+
+/**
+ * The expressions under the INFACT data table, as pictures: for each troll,
+ * the toppings it wants, joined by "and", and nothing else. Check holds each
+ * order up against the meals the player has watched that troll taste: a
+ * troll throws away a meal with any topping it does not want, asks for more
+ * when everything on it is wanted but something is missing, and eats exactly
+ * its order. So the check tells the player nothing the trolls have not.
+ */
+class ZoombiniPizzaOrdersDialog : public GUI::Dialog {
+public:
+	ZoombiniPizzaOrdersDialog(ZoombiniPizzaNotes &notes, int trollCount, const Common::Array<int> &toppings,
+							  const Common::Array<Graphics::Surface *> &trollPictures, const Common::Array<Graphics::Surface *> &toppingPictures,
+							  const Common::Array<ZoombiniPizzaTasting> &tastings)
+		: GUI::Dialog(0, 0, 1, 1), _notes(notes), _trollCount(trollCount), _toppings(toppings),
+		  _trollPictures(trollPictures), _toppingPictures(toppingPictures), _tastings(tastings) {
+		_title = new GUI::StaticTextWidget(this, 0, 0, 1, 1, Common::U32String("What does each troll want, and nothing else?"), Graphics::kTextAlignCenter);
+		for (int t = 0; t < _trollCount; t++) {
+			_trollLabels.push_back(new GUI::StaticTextWidget(this, 0, 0, 1, 1, Common::U32String(kTrollNames[t]), Graphics::kTextAlignLeft));
+			_trollImages.push_back(new GUI::GraphicsWidget(this, 0, 0, 1, 1, Common::U32String(kTrollNames[t])));
+			for (int i = 0; i < kOrderSlotCount; i++) {
+				if (0 < i)
+					_ands.push_back(new GUI::StaticTextWidget(this, 0, 0, 1, 1, Common::U32String("and"), Graphics::kTextAlignCenter,
+															  Common::U32String(), GUI::ThemeEngine::kFontStyleNormal));
+				GUI::PicButtonWidget *slot = new GUI::PicButtonWidget(this, 0, 0, 1, 1, false, Common::U32String("Click to choose a topping"),
+																	  kCmdOrderSlot + t * kOrderSlotCount + i);
+				slot->setButtonDisplay(true);
+				_slots.push_back(slot);
+			}
+		}
+		for (int i = 0; i < kResultLineCount; i++)
+			_results.push_back(new GUI::StaticTextWidget(this, 0, 0, 1, 1, Common::U32String(), Graphics::kTextAlignLeft,
+														 Common::U32String(), GUI::ThemeEngine::kFontStyleNormal));
+		_check = new GUI::ButtonWidget(this, 0, 0, 1, 1, Common::U32String("Check"), Common::U32String("Test the orders on the meals the trolls have tasted"), kCmdOrderCheck);
+		_clear = new GUI::ButtonWidget(this, 0, 0, 1, 1, Common::U32String("Clear"), Common::U32String(), kCmdOrderClear);
+		_close = new GUI::ButtonWidget(this, 0, 0, 1, 1, Common::U32String("Close"), Common::U32String(), GUI::kCloseCmd);
+	}
+
+	void open() override {
+		GUI::Dialog::open();
+		for (int t = 0; t < _trollCount; t++) {
+			if (_trollPictures[t]) {
+				_trollLabels[t]->setVisible(false);
+				_trollImages[t]->setGfx(_trollPictures[t], true);
+			} else {
+				_trollImages[t]->setVisible(false);
+			}
+		}
+		showOrders();
+	}
+
+	void reflowLayout() override {
+		const Metrics m;
+		int trollW = g_gui.getStringWidth("Shyler"), trollH = 0;
+		for (int t = 0; t < _trollCount; t++) {
+			if (_trollPictures[t]) {
+				trollW = MAX(trollW, m.px(_trollPictures[t]->w));
+				trollH = MAX(trollH, m.px(_trollPictures[t]->h));
+			}
+		}
+		trollW += 2 * m.gap;
+		const int slotW = m.px(60), slotH = m.px(40);
+		const int rowH = MAX(trollH, slotH);
+		const int andW = g_gui.getStringWidth("and") + 2 * m.gap;
+		const int rowW = trollW + kOrderSlotCount * slotW + (kOrderSlotCount - 1) * andW;
+		const int innerW = MAX(MAX(rowW, 3 * m.buttonW + 2 * m.gap),
+							   g_gui.getStringWidth("Shyler: by your order he would have asked for more; he threw it away."));
+		_w = 2 * m.margin + innerW;
+		_h = 2 * m.margin + m.lineH + 2 * m.gap + _trollCount * (rowH + m.gap) + 2 * m.gap + kResultLineCount * m.lineH + 2 * m.gap + m.rowH;
+		centreInOverlay(_w, _h, _x, _y);
+
+		int y = m.margin;
+		_title->setPos(m.margin, y);
+		_title->setSize(innerW, m.lineH);
+		y += m.lineH + 2 * m.gap;
+		for (int t = 0; t < _trollCount; t++) {
+			_trollLabels[t]->setPos(m.margin, y + (rowH - m.lineH) / 2);
+			_trollLabels[t]->setSize(trollW, m.lineH);
+			const int w = _trollPictures[t] ? m.px(_trollPictures[t]->w) : 1;
+			const int h = _trollPictures[t] ? m.px(_trollPictures[t]->h) : 1;
+			_trollImages[t]->setPos(m.margin + (trollW - w) / 2, y + (rowH - h) / 2);
+			_trollImages[t]->setSize(w, h);
+			for (int i = 0; i < kOrderSlotCount; i++) {
+				const int x = m.margin + trollW + i * (slotW + andW);
+				if (0 < i) {
+					GUI::StaticTextWidget *joiner = _ands[t * (kOrderSlotCount - 1) + i - 1];
+					joiner->setPos(x - andW, y + (rowH - m.lineH) / 2);
+					joiner->setSize(andW, m.lineH);
+				}
+				GUI::PicButtonWidget *slot = _slots[t * kOrderSlotCount + i];
+				slot->setPos(x, y + (rowH - slotH) / 2);
+				slot->setSize(slotW, slotH);
+			}
+			y += rowH + m.gap;
+		}
+		y += 2 * m.gap;
+		for (GUI::StaticTextWidget *line : _results) {
+			line->setPos(m.margin, y);
+			line->setSize(innerW, m.lineH);
+			y += m.lineH;
+		}
+		const int footerY = _h - m.margin - m.rowH;
+		_check->setPos(m.margin, footerY);
+		_check->setSize(m.buttonW, m.rowH);
+		_clear->setPos(m.margin + m.buttonW + m.gap, footerY);
+		_clear->setSize(m.buttonW, m.rowH);
+		_close->setPos(_w - m.margin - m.buttonW, footerY);
+		_close->setSize(m.buttonW, m.rowH);
+		GUI::Dialog::reflowLayout();
+	}
+
+	void handleCommand(GUI::CommandSender *sender, uint32 cmd, uint32 data) override {
+		if (kCmdOrderSlot <= cmd && cmd < kCmdOrderSlot + static_cast<uint32>(_trollCount * kOrderSlotCount)) {
+			editSlot((cmd - kCmdOrderSlot) / kOrderSlotCount, (cmd - kCmdOrderSlot) % kOrderSlotCount);
+		} else if (cmd == kCmdOrderClear) {
+			_notes.clearOrders();
+			edited();
+		} else if (cmd == kCmdOrderCheck) {
+			setResults(check());
+		} else {
+			GUI::Dialog::handleCommand(sender, cmd, data);
+		}
+	}
+
+private:
+	/** The toppings in @p order, in machine order: slot i shows the i-th. */
+	static Common::Array<int> toppingsOf(byte order) {
+		Common::Array<int> list;
+		for (int i = 0; i < ZoombiniPizzaNotes::kToppingCount; i++) {
+			if (order & (1 << i))
+				list.push_back(i);
+		}
+		return list;
+	}
+
+	void editSlot(int troll, int slot) {
+		const Common::Array<int> chosen = toppingsOf(_notes._orders[troll]);
+		const bool filled = slot < static_cast<int>(chosen.size());
+		ZoombiniToppingPickDialog picker(_toppings, _toppingPictures, filled);
+		picker.runModal();
+		const int result = picker.getResult();
+		if (result == ZoombiniToppingPickDialog::kCancelled)
+			return;
+		byte &order = _notes._orders[troll];
+		if (filled)
+			order &= ~(1 << chosen[slot]);
+		if (0 <= result)
+			order |= 1 << result;
+		edited();
+	}
+
+	void edited() {
+		showOrders();
+		setResults(Common::Array<Common::String>());
+	}
+
+	/** Each troll's toppings, then one empty box, as at the cliffs. */
+	void showOrders() {
+		for (int t = 0; t < _trollCount; t++) {
+			const Common::Array<int> chosen = toppingsOf(_notes._orders[t]);
+			for (int i = 0; i < kOrderSlotCount; i++) {
+				GUI::PicButtonWidget *slot = _slots[t * kOrderSlotCount + i];
+				const bool visible = i <= static_cast<int>(chosen.size());
+				slot->setVisible(visible);
+				if (0 < i)
+					_ands[t * (kOrderSlotCount - 1) + i - 1]->setVisible(i < static_cast<int>(chosen.size()));
+				Common::SharedPtr<Graphics::ManagedSurface> none;
+				slot->setGfx(none, GUI::kPicButtonStateEnabled);
+				slot->setTooltip(Common::U32String("Click to choose a topping"));
+				if (visible && i < static_cast<int>(chosen.size())) {
+					slot->setTooltip(Common::U32String(kToppingNames[chosen[i]]));
+					if (_toppingPictures[chosen[i]])
+						slot->setGfx(_toppingPictures[chosen[i]], GUI::kPicButtonStateEnabled, true);
+				}
+			}
+		}
+		g_gui.scheduleTopDialogRedraw();
+	}
+
+	void setResults(const Common::Array<Common::String> &lines) {
+		for (uint i = 0; i < _results.size(); i++)
+			_results[i]->setLabel(Common::U32String(i < lines.size() ? lines[i] : Common::String()));
+		g_gui.scheduleTopDialogRedraw();
+	}
+
+	static const char *reactionPhrase(ZoombiniPizzaTasting::Reaction reaction) {
+		switch (reaction) {
+		case ZoombiniPizzaTasting::kThrown:
+			return "thrown it away";
+		case ZoombiniPizzaTasting::kMore:
+			return "asked for more";
+		default:
+			return "eaten it";
+		}
+	}
+
+	static const char *reactionPast(ZoombiniPizzaTasting::Reaction reaction) {
+		switch (reaction) {
+		case ZoombiniPizzaTasting::kThrown:
+			return "threw it away";
+		case ZoombiniPizzaTasting::kMore:
+			return "asked for more";
+		default:
+			return "ate it";
+		}
+	}
+
+	/** Two lines a troll at most, so three trolls fit. */
+	Common::Array<Common::String> check() const {
+		Common::Array<Common::String> lines;
+		for (int t = 0; t < _trollCount; t++) {
+			const char *name = kTrollNames[t];
+			uint tasted = 0;
+			const ZoombiniPizzaTasting *miss = nullptr;
+			for (const ZoombiniPizzaTasting &tasting : _tastings) {
+				if (tasting._troll != t)
+					continue;
+				tasted++;
+				if (!miss && ZoombiniPizzaTasting::react(_notes._orders[t], tasting._meal) != tasting._reaction)
+					miss = &tasting;
+			}
+			if (_notes._orders[t] == 0) {
+				lines.push_back(Common::String::format("%s: no order written yet.", name));
+			} else if (tasted == 0) {
+				lines.push_back(Common::String::format("%s hasn't tasted anything yet.", name));
+			} else if (miss) {
+				const ZoombiniPizzaTasting::Reaction predicted = ZoombiniPizzaTasting::react(_notes._orders[t], miss->_meal);
+				lines.push_back(Common::String::format("%s: %s doesn't fit.", name, describeMeal(miss->_meal).c_str()));
+				lines.push_back(Common::String::format("  By your order %s would have %s, but %s %s.", name,
+													   reactionPhrase(predicted), name, reactionPast(miss->_reaction)));
+			} else {
+				lines.push_back(Common::String::format("%s: your order fits all %u meal%s %s has tasted.", name, tasted,
+													   tasted == 1 ? "" : "s", name));
+			}
+		}
+		return lines;
+	}
+
+	ZoombiniPizzaNotes &_notes;
+	const int _trollCount;
+	const Common::Array<int> &_toppings;
+	const Common::Array<Graphics::Surface *> &_trollPictures;
+	const Common::Array<Graphics::Surface *> &_toppingPictures;
+	const Common::Array<ZoombiniPizzaTasting> &_tastings;
+	GUI::StaticTextWidget *_title;
+	Common::Array<GUI::StaticTextWidget *> _trollLabels;
+	Common::Array<GUI::GraphicsWidget *> _trollImages;
+	Common::Array<GUI::StaticTextWidget *> _ands;
+	Common::Array<GUI::PicButtonWidget *> _slots;
+	Common::Array<GUI::StaticTextWidget *> _results;
+	GUI::ButtonWidget *_check;
+	GUI::ButtonWidget *_clear;
+	GUI::ButtonWidget *_close;
+};
+
 /** The data table from the INFACT version of Pizza Pass: toppings down the side, trolls across the top. */
 class ZoombiniPizzaDialog : public GUI::Dialog {
 public:
 	ZoombiniPizzaDialog(ZoombiniPizzaNotes &notes, int trollCount, const Common::Array<int> &toppings,
-						const Common::Array<Graphics::Surface *> &trollPictures, const Common::Array<Graphics::Surface *> &toppingPictures)
+						const Common::Array<Graphics::Surface *> &trollPictures, const Common::Array<Graphics::Surface *> &toppingPictures,
+						const Common::Array<ZoombiniPizzaTasting> &tastings)
 		: GUI::Dialog(0, 0, 1, 1), _notes(notes), _trollCount(trollCount), _toppings(toppings),
-		  _trollPictures(trollPictures), _toppingPictures(toppingPictures) {
+		  _trollPictures(trollPictures), _toppingPictures(toppingPictures), _tastings(tastings) {
 		_title = new GUI::StaticTextWidget(this, 0, 0, 1, 1, Common::U32String("Pizza Pass: what does each troll want?"), Graphics::kTextAlignCenter);
 		for (int t = 0; t < _trollCount; t++) {
 			_trollLabels.push_back(new GUI::StaticTextWidget(this, 0, 0, 1, 1, Common::U32String(kTrollNames[t]), Graphics::kTextAlignCenter));
@@ -610,6 +976,7 @@ public:
 													   kCmdPizzaMark + t * ZoombiniPizzaNotes::kToppingCount + topping));
 		}
 		_clear = new GUI::ButtonWidget(this, 0, 0, 1, 1, Common::U32String("Clear"), Common::U32String(), kCmdPizzaClear);
+		_orders = new GUI::ButtonWidget(this, 0, 0, 1, 1, Common::U32String("Orders"), Common::U32String("Write down what each troll wants"), kCmdPizzaOrders);
 		_close = new GUI::ButtonWidget(this, 0, 0, 1, 1, Common::U32String("Close"), Common::U32String(), GUI::kCloseCmd);
 	}
 
@@ -641,7 +1008,7 @@ public:
 		toppingW += 2 * m.gap;
 		const int cellW = MAX(MAX(trollW, g_gui.getStringWidth("Shyler")), m.px(48)) + 2 * m.gap;
 		const int gridW = toppingW + _trollCount * (cellW + m.gap);
-		const int innerW = MAX(MAX(gridW, 2 * m.buttonW + 2 * m.gap), g_gui.getStringWidth("Pizza Pass: what does each troll want?"));
+		const int innerW = MAX(MAX(gridW, 3 * m.buttonW + 3 * m.gap), g_gui.getStringWidth("Pizza Pass: what does each troll want?"));
 		_w = 2 * m.margin + innerW;
 		_h = 2 * m.margin + m.lineH + 2 * m.gap + trollH + m.gap + _toppings.size() * (rowH + m.gap) + 2 * m.gap + m.rowH;
 		centreInOverlay(_w, _h, _x, _y);
@@ -679,6 +1046,8 @@ public:
 		const int footerY = _h - m.margin - m.rowH;
 		_clear->setPos(m.margin, footerY);
 		_clear->setSize(m.buttonW, m.rowH);
+		_orders->setPos(m.margin + m.buttonW + m.gap, footerY);
+		_orders->setSize(m.buttonW, m.rowH);
 		_close->setPos(_w - m.margin - m.buttonW, footerY);
 		_close->setSize(m.buttonW, m.rowH);
 		GUI::Dialog::reflowLayout();
@@ -693,8 +1062,11 @@ public:
 			mark = (mark + 1) % 3;
 			refreshCells();
 		} else if (cmd == kCmdPizzaClear) {
-			_notes.clear();
+			_notes.clearMarks();
 			refreshCells();
+		} else if (cmd == kCmdPizzaOrders) {
+			ZoombiniPizzaOrdersDialog orders(_notes, _trollCount, _toppings, _trollPictures, _toppingPictures, _tastings);
+			orders.runModal();
 		} else {
 			GUI::Dialog::handleCommand(sender, cmd, data);
 		}
@@ -722,6 +1094,7 @@ private:
 	const Common::Array<int> &_toppings;
 	const Common::Array<Graphics::Surface *> &_trollPictures;
 	const Common::Array<Graphics::Surface *> &_toppingPictures;
+	const Common::Array<ZoombiniPizzaTasting> &_tastings;
 	GUI::StaticTextWidget *_title;
 	Common::Array<GUI::StaticTextWidget *> _trollLabels;
 	Common::Array<GUI::GraphicsWidget *> _trollImages;
@@ -729,6 +1102,7 @@ private:
 	Common::Array<GUI::GraphicsWidget *> _toppingImages;
 	Common::Array<GUI::ButtonWidget *> _cells;
 	GUI::ButtonWidget *_clear;
+	GUI::ButtonWidget *_orders;
 	GUI::ButtonWidget *_close;
 };
 
@@ -740,6 +1114,7 @@ void ZoombiniCliffsRule::clear() {
 		_values[i] = 0;
 	}
 	_listedGoUpper = true;
+	_allRequired = false;
 }
 
 bool ZoombiniCliffsRule::isEmpty() const {
@@ -751,11 +1126,15 @@ bool ZoombiniCliffsRule::isEmpty() const {
 }
 
 bool ZoombiniCliffsRule::sendsUpper(const ZmbTrait &trait) const {
-	bool listed = false;
-	for (int i = 0; i < kSlotCount && !listed; i++) {
-		if (0 <= _kinds[i] && _kinds[i] < 4)
-			listed = trait.getTraitValue(ZmbTrait::traitKindFromIndex(_kinds[i])) == _values[i];
+	int filled = 0, matched = 0;
+	for (int i = 0; i < kSlotCount; i++) {
+		if (_kinds[i] < 0 || 3 < _kinds[i])
+			continue;
+		filled++;
+		if (trait.getTraitValue(ZmbTrait::traitKindFromIndex(_kinds[i])) == _values[i])
+			matched++;
 	}
+	const bool listed = _allRequired ? (0 < filled && matched == filled) : 0 < matched;
 	return listed == _listedGoUpper;
 }
 
@@ -815,13 +1194,29 @@ void runCliffsRuleDialog(MohawkEngine_Zoombini *vm, ZoombiniCliffsRule &guess,
 }
 
 void ZoombiniPizzaNotes::clear() {
+	clearMarks();
+	clearOrders();
+}
+
+void ZoombiniPizzaNotes::clearMarks() {
 	for (int t = 0; t < kTrollCount; t++)
 		for (int i = 0; i < kToppingCount; i++)
 			_marks[t][i] = kBlank;
 }
 
+void ZoombiniPizzaNotes::clearOrders() {
+	for (int t = 0; t < kTrollCount; t++)
+		_orders[t] = 0;
+}
+
+ZoombiniPizzaTasting::Reaction ZoombiniPizzaTasting::react(byte order, byte meal) {
+	if (meal & ~order)
+		return kThrown;
+	return meal == order ? kEaten : kMore;
+}
+
 void runPizzaNotesDialog(MohawkEngine_Zoombini *vm, ZoombiniPizzaNotes &notes, int trollCount,
-						 const Common::Array<int> &toppings) {
+						 const Common::Array<int> &toppings, const Common::Array<ZoombiniPizzaTasting> &tastings) {
 	trollCount = CLIP(trollCount, 1, static_cast<int>(ZoombiniPizzaNotes::kTrollCount));
 	byte palette[3 * 256];
 	grabGamePalette(palette);
@@ -844,7 +1239,7 @@ void runPizzaNotesDialog(MohawkEngine_Zoombini *vm, ZoombiniPizzaNotes &notes, i
 		trollPictures[t] = pageFrame(vm, kTrollBitmapIds[t], kTrollStandingFrame, palette, 0.5f);
 
 	{
-		ZoombiniPizzaDialog dialog(notes, trollCount, toppings, trollPictures, toppingPictures);
+		ZoombiniPizzaDialog dialog(notes, trollCount, toppings, trollPictures, toppingPictures, tastings);
 		PauseToken pause = vm->pauseEngine();
 		dialog.runModal();
 	}

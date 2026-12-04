@@ -788,6 +788,7 @@ void ZoombiniPuzzlePizza::generateToppingSet() {
 // ---------------------------------------------------------------------------
 void ZoombiniPuzzlePizza::distributeToppings() {
 	_notes.clear();
+	_tastings.clear();
 	for (int16 i = 0; i < ARRAYSIZE(_arnoToppings); i++) {
 		_arnoToppings[i] = false;
 		_willaToppings[i] = false;
@@ -1485,6 +1486,33 @@ ZmbEventHandleResult ZoombiniPuzzlePizza::onLButtonDown(const Common::Point &abs
 	return ZmbEventHandleResult::kPassthrough;
 }
 
+void ZoombiniPuzzlePizza::recordTasting(TrollOrderLine orderLine, SubmittedMealClassification classification) {
+	// One unwanted topping and several look alike to the player: both are thrown away.
+	ZoombiniPizzaTasting tasting;
+	tasting._troll = static_cast<byte>(orderLine);
+	tasting._meal = 0;
+	for (int i = 0; i < _machineToppingSlotCount && i < 8; i++) {
+		if (_submittedMealToppings[i])
+			tasting._meal |= 1 << i;
+	}
+	switch (classification) {
+	case SubmittedMealClassification::kExactMatch02:
+		tasting._reaction = ZoombiniPizzaTasting::kEaten;
+		break;
+	case SubmittedMealClassification::kMissingRequestedToppings01:
+		tasting._reaction = ZoombiniPizzaTasting::kMore;
+		break;
+	default:
+		tasting._reaction = ZoombiniPizzaTasting::kThrown;
+		break;
+	}
+	for (const ZoombiniPizzaTasting &seen : _tastings) {
+		if (seen._troll == tasting._troll && seen._meal == tasting._meal)
+			return;
+	}
+	_tastings.push_back(tasting);
+}
+
 bool ZoombiniPuzzlePizza::openLearningAid() {
 	// The rows are the toppings this level's machine offers; level 2 offers
 	// no cheese although cheese sits inside its slot range.
@@ -1499,7 +1527,7 @@ bool ZoombiniPuzzlePizza::openLearningAid() {
 		trollCount = 3;
 	else if (kPuzzleLevel2 <= _puzzleLevel)
 		trollCount = 2;
-	runPizzaNotesDialog(_vm, _notes, trollCount, toppings);
+	runPizzaNotesDialog(_vm, _notes, trollCount, toppings, _tastings);
 	return true;
 }
 
@@ -1692,6 +1720,7 @@ void ZoombiniPuzzlePizza::serveNextTopping(TrollOrderLine orderLine) {
 		return;
 
 	const SubmittedMealClassification classification = classifySubmittedMeal(orderLine);
+	recordTasting(orderLine, classification);
 	// TODO: Consider an opt-in experimental mode that explicitly substitutes kUnusedReaction03 after canonical classification.
 	// Keep @ref ZoombiniPuzzlePizza::classifySubmittedMeal() unchanged: the original classifier returns only 0, 1, 2, or 4.
 	// The retained consumers select Arno SCRB 8015-8016, Willa SCRB 9017-9018, or Shyler SCRB 10027-10029.

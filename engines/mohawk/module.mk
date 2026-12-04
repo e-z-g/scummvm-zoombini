@@ -98,6 +98,7 @@ MODULE_OBJS += \
 	zoombini_text.o \
 	zoombini_sound.o \
 	zoombini_debug.o \
+	zoombini_flashlight.o \
 	zoombini_console.o \
 	zoombini_page.o \
 	zoombini_pages/grid_traversal.o \

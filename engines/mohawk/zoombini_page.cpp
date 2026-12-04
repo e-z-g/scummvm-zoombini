@@ -1318,6 +1318,9 @@ void ZoombiniPage::buildSortedEventList(Common::Array<ZmbFeature *> &outList) {
 
 bool ZoombiniPage::addDirtyRect(const Common::Rect &rect) {
 	Common::Rect clipped = rect;
+	// (ScummVM addition) Many paths report a Snoid's area without its flashlight glow.
+	if (_vm->_flashlight.isOn() && !clipped.isEmpty())
+		clipped.grow(ZoombiniGraphics::kFlashlightGlowMargin);
 	clipped.clip(_vm->_gfx->getScreenRect());
 	if (clipped.isEmpty())
 		return false;
@@ -1340,6 +1343,7 @@ void ZoombiniPage::markFeatureVisualCoverageDirty(ZmbFeature *feature, bool expa
 		feature->collectDrawRecordRects(rects);
 
 		for (uint32 i = 0; i < rects.size(); i++) {
+			rects[i] = glowCoverage(feature, rects[i]);
 			if (addDirtyRect(rects[i])) {
 				added = true;
 				if (expandRenderClip)
@@ -1349,7 +1353,7 @@ void ZoombiniPage::markFeatureVisualCoverageDirty(ZmbFeature *feature, bool expa
 	}
 
 	if (!added) {
-		const Common::Rect &rect = feature->getZSortRect();
+		const Common::Rect rect = glowCoverage(feature, feature->getZSortRect());
 		if (addDirtyRect(rect) && expandRenderClip)
 			_vm->_gfx->addRenderClipRect(rect);
 	}
@@ -1369,6 +1373,7 @@ void ZoombiniPage::markPreparedFeatureVisualCoverageDirty(ZmbFeature *feature, b
 		Common::Array<Common::Rect> rects;
 		feature->collectPreparedVisualRects(rects);
 		for (uint32 i = 0; i < rects.size(); i++) {
+			rects[i] = glowCoverage(feature, rects[i]);
 			addDirtyRect(rects[i]);
 			if (expandRenderClip)
 				_vm->_gfx->addRenderClipRect(rects[i]);
@@ -1376,7 +1381,7 @@ void ZoombiniPage::markPreparedFeatureVisualCoverageDirty(ZmbFeature *feature, b
 		return;
 	}
 
-	const Common::Rect &rect = feature->getZSortRect();
+	const Common::Rect rect = glowCoverage(feature, feature->getZSortRect());
 	addDirtyRect(rect);
 	if (expandRenderClip)
 		_vm->_gfx->addRenderClipRect(rect);
@@ -1553,6 +1558,8 @@ void ZoombiniPage::addExternalDirtyRect(const Common::Rect &rect) {
 		return;
 
 	Common::Rect clipped = rect;
+	if (_vm->_flashlight.isOn())
+		clipped.grow(ZoombiniGraphics::kFlashlightGlowMargin);
 	clipped.clip(_vm->_gfx->getScreenRect());
 	if (clipped.isEmpty())
 		return;
@@ -3044,6 +3051,26 @@ ZmbRenderResult ZoombiniPage::blitShapes(ZmbFeature *feature) {
 	return blitShapes(feature, ZoombiniGraphics::kPaletteRemapNone);
 }
 
+void ZoombiniPage::drawFlashlightGlow(ZmbFeature *feature, const ZmbHotspot &hs, ZmbResource shapeRes) {
+	const bool capturePresentation = _vm->_gfx->isPresentationCaptureActive();
+	uint32 motionKey = 0, motionLeader = 0;
+	if (capturePresentation && getShapeInterpolationGroup(feature, hs, motionKey, motionLeader))
+		_vm->_gfx->setPresentationMotion(motionKey, motionLeader);
+	_vm->_gfx->drawFlashlightGlow(ZoombiniGraphics::kShapeScreen, shapeRes, hs);
+	if (capturePresentation)
+		_vm->_gfx->clearPresentationMotion();
+}
+
+Common::Rect ZoombiniPage::glowCoverage(ZmbFeature *feature, const Common::Rect &rect) const {
+	const ZmbSnoid *snoid = dynamic_cast<const ZmbSnoid *>(feature);
+	if (rect.isEmpty() || !snoid || !_vm->_flashlight.matches(snoid->_trait))
+		return rect;
+	Common::Rect grown = rect;
+	grown.grow(ZoombiniGraphics::kFlashlightGlowMargin);
+	grown.clip(_vm->_gfx->getScreenRect());
+	return grown;
+}
+
 ZmbRenderResult ZoombiniPage::blitShapes(ZmbFeature *feature, ZoombiniGraphics::PaletteRemapMode remapColorAssistPalette) {
 	ZmbSnoid *snoid = dynamic_cast<ZmbSnoid *>(feature);
 
@@ -3071,6 +3098,11 @@ ZmbRenderResult ZoombiniPage::blitShapes(ZmbFeature *feature, ZoombiniGraphics::
 	if (feature->hasPreparedRenderHotspots()) {
 		const Common::Array<ZmbPreparedRenderHotspot> &preparedHotspots = feature->getPreparedRenderHotspots();
 		feature->clearDrawRecords();
+		const bool glow = snoid && _vm->_flashlight.matches(snoid->_trait);
+		if (glow) {
+			for (uint32 i = 0; i < preparedHotspots.size(); i++)
+				drawFlashlightGlow(feature, preparedHotspots[i]._hotspot, preparedHotspots[i]._resource);
+		}
 
 		Common::Rect sortRect;
 		bool hasSortRect = false;
@@ -3156,6 +3188,17 @@ ZmbRenderResult ZoombiniPage::blitShapes(ZmbFeature *feature, ZoombiniGraphics::
 			snoid->getAnimState() == kSnoidAnimState009_ScriptNormal) {
 			if (!hotspots.empty() && 18 < hotspots[0]._shapeIdx)
 				snoidLayerShift = 1;
+		}
+	}
+
+	const bool glow = snoid && _vm->_flashlight.matches(snoid->_trait);
+	if (glow) {
+		for (uint32 hotspotIdx = 0; hotspotIdx < hotspots.size(); hotspotIdx++) {
+			ZmbHotspot hs = hotspots[hotspotIdx];
+			ZmbResource shapeRes;
+			if (!transformSnoidHotspotForRender(snoid, hs, snoidLayerShift, shapeRes))
+				break;
+			drawFlashlightGlow(feature, hs, shapeRes);
 		}
 	}
 

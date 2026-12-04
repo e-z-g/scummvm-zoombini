@@ -206,6 +206,13 @@ ZmbEventHandleResult ZoombiniInteractive::onKeyDown(const Common::KeyState &kbd,
 				return ZmbEventHandleResult::kConsumed;
 			}
 			break;
+		case Common::KEYCODE_F2: // Flashlight - ScummVM addition
+			if (kbd.hasFlags(0) && !_vm->hasDialogOpened()) {
+				if (_vm->_flashlight.runPicker(_vm))
+					addExternalDirtyRect(_vm->_gfx->getScreenRect());
+				return ZmbEventHandleResult::kConsumed;
+			}
+			break;
 		default:
 			break;
 		}

@@ -1176,6 +1176,11 @@ Common::KeymapArray MohawkEngine_Zoombini::initKeymaps(const char *target) {
 		shortcutKeymap->addAction(act);
 	}
 
+	act = new Action(MohawkMetaEngine_Zoombini::kActionFlashlight, _c("Flashlight", "zoombini-keymap"));
+	act->setKeyEvent(KEYCODE_F2);
+	act->addDefaultInputMapping("F2");
+	shortcutKeymap->addAction(act);
+
 	act = new Action(MohawkMetaEngine_Zoombini::kActionPracticeMode, _c("Toggle practice mode (Map)", "zoombini-keymap"));
 	act->setKeyEvent(KeyState(KEYCODE_p, 'p', KBD_CTRL));
 	act->addDefaultInputMapping("C+p");

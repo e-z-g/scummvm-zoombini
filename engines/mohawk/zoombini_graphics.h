@@ -266,7 +266,13 @@ public:
 		 * - Purple -> Azure/Cyan
 		 */
 		kPaletteRemapMazePurple,
+		/** (ScummVM addition) Every opaque pixel to the flashlight glow's inner color. */
+		kPaletteRemapFlashlightInner,
+		/** (ScummVM addition) Every opaque pixel to the flashlight glow's outer color. */
+		kPaletteRemapFlashlightOuter,
 	};
+	/** How far the flashlight glow reaches outside a shape, in pixels. */
+	static constexpr int kFlashlightGlowMargin = 2;
 	/** Draw a background image to the default back screen. */
 	void drawBackground(int16 image);
 	/** Draw a background image to a selected internal screen. */
@@ -308,6 +314,13 @@ public:
 	 * @return The rectangle occupied by the drawn shape.
 	 */
 	Common::Rect drawShape(ScreenKind screenKind, ZmbResource res, const ZmbHotspot *hotspot, bool clearBeforeRender = false, PaletteRemapMode paletteRemap = kPaletteRemapNone);
+	/**
+	 * (ScummVM addition) Draw the flashlight glow around a shape: its silhouette,
+	 * offset up to @ref kFlashlightGlowMargin pixels, in the glow colors.
+	 * Draw it before the shapes it surrounds.
+	 * @return The covered rectangle.
+	 */
+	Common::Rect drawFlashlightGlow(ScreenKind screenKind, ZmbResource res, const ZmbHotspot &hotspot);
 	/**
 	 * Draw shape bitmap to screen using 0-based subImage id.
 	 *
@@ -905,6 +918,8 @@ private:
 	Common::Array<uint32> _colorAssistNoseNetRemapTable = Common::Array<uint32>(256);
 	/** Fixed index maps used by Color Assist blits, independent of palette RGB values. */
 	Common::Array<uint32> _colorAssistMazePurpleRemapTable = Common::Array<uint32>(256);
+	Common::Array<uint32> _flashlightInnerRemapTable = Common::Array<uint32>(256);
+	Common::Array<uint32> _flashlightOuterRemapTable = Common::Array<uint32>(256);
 #ifdef USE_RGB_COLOR
 	/** Cached nearest-color lookups used by antialiased CLUT8 text blending. */
 	Graphics::PaletteLookup _textPaletteLookup;

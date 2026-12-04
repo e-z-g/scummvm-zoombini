@@ -338,6 +338,8 @@ public:
 	static constexpr const char *kActionToggleTouchSense = "TG_TSENSE";
 	/** Enter practice mode. */
 	static constexpr const char *kActionPracticeMode = "PRACTICE";
+	/** (ScummVM addition) Choose a trait value for the flashlight to light up. */
+	static constexpr const char *kActionFlashlight = "FLASHLIGHT";
 	/** Start a new game. */
 	static constexpr const char *kActionNewGame = "NEWGAME";
 	/** Remove the selected save. */

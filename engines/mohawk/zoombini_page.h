@@ -695,6 +695,10 @@ public:
 	ZmbRenderResult blitShapes(ZmbFeature *feature);
 	/** Blit a feature using an explicitly selected palette remap mode. */
 	ZmbRenderResult blitShapes(ZmbFeature *feature, ZoombiniGraphics::PaletteRemapMode remapColorAssistPalette);
+	/** (ScummVM addition) Draw the flashlight glow behind one transformed Snoid layer. */
+	void drawFlashlightGlow(ZmbFeature *feature, const ZmbHotspot &hs, ZmbResource shapeRes);
+	/** (ScummVM addition) A redraw rectangle of @p feature, grown to cover its flashlight glow if it has one. */
+	Common::Rect glowCoverage(ZmbFeature *feature, const Common::Rect &rect) const;
 
 	/** Select the SCRB frame that should be rendered at the current frame counter. */
 	int32 selectRenderFrame(ZmbFeature *feature);

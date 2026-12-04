@@ -653,6 +653,7 @@ constexpr const char *Mohawk::MohawkMetaEngine_Zoombini::kActionReplayPuzzleInst
 constexpr const char *Mohawk::MohawkMetaEngine_Zoombini::kActionToggleHelpDialogNarration;
 constexpr const char *Mohawk::MohawkMetaEngine_Zoombini::kActionToggleTouchSense;
 constexpr const char *Mohawk::MohawkMetaEngine_Zoombini::kActionPracticeMode;
+constexpr const char *Mohawk::MohawkMetaEngine_Zoombini::kActionFlashlight;
 constexpr const char *Mohawk::MohawkMetaEngine_Zoombini::kActionNewGame;
 constexpr const char *Mohawk::MohawkMetaEngine_Zoombini::kActionRemoveSave;
 constexpr const char *Mohawk::MohawkMetaEngine_Zoombini::kActionQuit;

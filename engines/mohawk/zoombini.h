@@ -31,6 +31,7 @@
 
 #include "mohawk/zoombini_debug.h"
 #include "mohawk/zoombini_metaengine.h"
+#include "mohawk/zoombini_flashlight.h"
 #include "mohawk/zoombini_resource.h"
 #include "mohawk/zoombini_scripts.h"
 #include "mohawk/zoombini_state.h"
@@ -138,6 +139,8 @@ public:
 	ZoombiniGameState *_state = nullptr;
 	/** Localized text and font-resource service. */
 	ZoombiniText *_text = nullptr;
+	/** (ScummVM addition) The trait value the flashlight lights up, if any. */
+	ZoombiniFlashlight _flashlight;
 	/** System archive containing shared game resources. */
 	MohawkArchive *_sysMhk = nullptr;
 	/** Optional help archive containing on-screen help resources. */

@@ -50,6 +50,8 @@ ZoombiniGraphics::ZoombiniGraphics(MohawkEngine_Zoombini *vm)
 
 	fillColorAssistPaletteRemapTable(_colorAssistNoseNetRemapTable, kPaletteRemapNoseNet);
 	fillColorAssistPaletteRemapTable(_colorAssistMazePurpleRemapTable, kPaletteRemapMazePurple);
+	fillColorAssistPaletteRemapTable(_flashlightInnerRemapTable, kPaletteRemapFlashlightInner);
+	fillColorAssistPaletteRemapTable(_flashlightOuterRemapTable, kPaletteRemapFlashlightOuter);
 
 	// Initialize the drawing surfaces.
 	_backScreen = new Graphics::Surface();
@@ -862,6 +864,10 @@ void ZoombiniGraphics::copyRectToSurfaceWithColorAssistPaletteRemap(Graphics::Su
 		remapTable = _colorAssistNoseNetRemapTable.data();
 	else if (remapMode == kPaletteRemapMazePurple)
 		remapTable = _colorAssistMazePurpleRemapTable.data();
+	else if (remapMode == kPaletteRemapFlashlightInner)
+		remapTable = _flashlightInnerRemapTable.data();
+	else if (remapMode == kPaletteRemapFlashlightOuter)
+		remapTable = _flashlightOuterRemapTable.data();
 	else {
 		screen->copyRectToSurfaceWithKey(*source, destX, destY, sourceRect, kTransparentKey);
 		return;
@@ -897,10 +903,40 @@ void ZoombiniGraphics::fillColorAssistPaletteRemapTable(Common::Array<uint32> &p
 		paletteMap[0xA7] = kColor1C_DarkAzure;
 		paletteMap[0xA9] = kColor1C_DarkAzure;
 		break;
+	case kPaletteRemapFlashlightInner:
+		// Colors 0x0A-0x2D are the same on every page.
+		for (uint32 i = 0; i < paletteMap.size(); i += 1)
+			paletteMap[i] = kColor2B_Yellow;
+		break;
+	case kPaletteRemapFlashlightOuter:
+		for (uint32 i = 0; i < paletteMap.size(); i += 1)
+			paletteMap[i] = kColor24_Orange;
+		break;
 	case kPaletteRemapNone:
 	default:
 		break;
 	}
+}
+
+Common::Rect ZoombiniGraphics::drawFlashlightGlow(ScreenKind screenKind, ZmbResource res, const ZmbHotspot &hotspot) {
+	// The outer ring first, so the inner one lies over it.
+	Common::Rect covered;
+	for (int ring = kFlashlightGlowMargin; 1 <= ring; ring--) {
+		const PaletteRemapMode remap = ring == 1 ? kPaletteRemapFlashlightInner : kPaletteRemapFlashlightOuter;
+		for (int dy = -ring; dy <= ring; dy++) {
+			for (int dx = -ring; dx <= ring; dx++) {
+				if (MAX(ABS(dx), ABS(dy)) != ring || (ABS(dx) == ring && ABS(dy) == ring && 1 < ring))
+					continue;
+				const Common::Point pos(hotspot.getPos().x + dx, hotspot.getPos().y + dy);
+				const Common::Rect rect = drawSubImage(screenKind, res, hotspot.getSubImageId(), pos, false, remap);
+				if (covered.isEmpty())
+					covered = rect;
+				else if (!rect.isEmpty())
+					covered.extend(rect);
+			}
+		}
+	}
+	return covered;
 }
 
 void ZoombiniGraphics::drawLine(ScreenKind screenKind, const Common::Point &start, const Common::Point &end, uint32 color) {

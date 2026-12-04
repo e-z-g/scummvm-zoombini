@@ -26,6 +26,7 @@
 #include "gui/gui-manager.h"
 #include "gui/ThemeEval.h"
 #include "gui/widget.h"
+#include "gui/widgets/popup.h"
 
 #include "mohawk/bitmap.h"
 #include "mohawk/resource.h"
@@ -1106,6 +1107,390 @@ private:
 	GUI::ButtonWidget *_close;
 };
 
+// --- Mudball Wall ---
+
+enum {
+	kCmdKeySetting = 'MKS0', // + axis
+	kCmdKeyHeader = 'MKH0', // + axis * 5 + position
+	kCmdKeyShift = 'MKSH',
+	kCmdKeyCheck = 'MKCK',
+	kCmdKeyClear = 'MKCL',
+	kCmdPickPicture = 'PP00', // + index
+	kCmdRemovePicture = 'PPRM'
+};
+
+// NET.MHK tBMP 10000 holds the machine's buttons: for each setting, a plain
+// and a pressed frame for each of its five values. These are 0-based frame
+// indices; the page's scripts count from 1.
+const uint kSettingFirstFrame[3] = {3, 13, 23};
+constexpr uint16 kMudballButtonsId = 10000;
+const char *const kSettingNames[3] = {"drop colour", "shape", "colour"};
+const char *const kSettingValueNames[3][5] = {
+	{"yellow", "blue", "green", "red", "purple"},
+	{"rectangle", "triangle", "star", "circle", "diamond"},
+	{"yellow", "blue", "green", "red", "purple"},
+};
+
+/** "the red star", or "the red star with a blue drop" once there are drops. */
+Common::String describeMudball(const int16 values[3], bool spots) {
+	Common::String s = Common::String::format("the %s %s", kSettingValueNames[2][values[2] % 5], kSettingValueNames[1][values[1] % 5]);
+	if (spots)
+		s += Common::String::format(" with a %s drop", kSettingValueNames[0][values[0] % 5]);
+	return s;
+}
+
+Common::String describeSlot(int slot, bool spots) {
+	if (spots)
+		return Common::String::format("row %d, column %d, spot %d", slot / 25 + 1, slot % 25 / 5 + 1, slot % 5 + 1);
+	return Common::String::format("row %d, column %d", slot / 5 + 1, slot % 5 + 1);
+}
+
+/** A row of pictures to choose one from. */
+class ZoombiniPicturePickDialog : public GUI::Dialog {
+public:
+	static constexpr int kCancelled = -2;
+	static constexpr int kRemoved = -1;
+
+	ZoombiniPicturePickDialog(const Common::String &title, Graphics::Surface *const *pictures, const char *const *names, int count, bool canRemove)
+		: GUI::Dialog(0, 0, 1, 1), _pictures(pictures), _count(count) {
+		_title = new GUI::StaticTextWidget(this, 0, 0, 1, 1, Common::U32String(title), Graphics::kTextAlignCenter);
+		for (int i = 0; i < _count; i++) {
+			GUI::PicButtonWidget *button = new GUI::PicButtonWidget(this, 0, 0, 1, 1, false, Common::U32String(names[i]), kCmdPickPicture + i);
+			button->setButtonDisplay(true);
+			_buttons.push_back(button);
+		}
+		_remove = new GUI::ButtonWidget(this, 0, 0, 1, 1, Common::U32String("Remove"), Common::U32String(), kCmdRemovePicture);
+		_cancel = new GUI::ButtonWidget(this, 0, 0, 1, 1, Common::U32String("Cancel"), Common::U32String(), GUI::kCloseCmd);
+		_remove->setEnabled(canRemove);
+	}
+
+	int getResult() const { return _result; }
+
+	void open() override {
+		GUI::Dialog::open();
+		for (int i = 0; i < _count; i++) {
+			if (_pictures[i])
+				_buttons[i]->setGfx(_pictures[i], GUI::kPicButtonStateEnabled, true);
+		}
+	}
+
+	void reflowLayout() override {
+		const Metrics m;
+		const int cell = m.px(56);
+		const int gridW = _count * cell + (_count - 1) * m.gap;
+		const int innerW = MAX(MAX(gridW, 2 * m.buttonW + m.gap), g_gui.getStringWidth(_title->getLabel()));
+		_w = 2 * m.margin + innerW;
+		_h = 2 * m.margin + m.lineH + 2 * m.gap + cell + 2 * m.gap + m.rowH;
+		centreInOverlay(_w, _h, _x, _y);
+		_title->setPos(m.margin, m.margin);
+		_title->setSize(innerW, m.lineH);
+		const int gridX = m.margin + (innerW - gridW) / 2, gridY = m.margin + m.lineH + 2 * m.gap;
+		for (int i = 0; i < _count; i++) {
+			_buttons[i]->setPos(gridX + i * (cell + m.gap), gridY);
+			_buttons[i]->setSize(cell, cell);
+		}
+		const int footerY = _h - m.margin - m.rowH;
+		_remove->setPos(m.margin, footerY);
+		_remove->setSize(m.buttonW, m.rowH);
+		_cancel->setPos(_w - m.margin - m.buttonW, footerY);
+		_cancel->setSize(m.buttonW, m.rowH);
+		GUI::Dialog::reflowLayout();
+	}
+
+	void handleCommand(GUI::CommandSender *sender, uint32 cmd, uint32 data) override {
+		if (kCmdPickPicture <= cmd && cmd < kCmdPickPicture + static_cast<uint32>(_count)) {
+			_result = cmd - kCmdPickPicture;
+			close();
+		} else if (cmd == kCmdRemovePicture) {
+			_result = kRemoved;
+			close();
+		} else {
+			GUI::Dialog::handleCommand(sender, cmd, data);
+		}
+	}
+
+private:
+	Graphics::Surface *const *_pictures;
+	const int _count;
+	int _result = kCancelled;
+	GUI::StaticTextWidget *_title;
+	Common::Array<GUI::PicButtonWidget *> _buttons;
+	GUI::ButtonWidget *_remove;
+	GUI::ButtonWidget *_cancel;
+};
+
+/**
+ * The key laid out like the wall: a heading over each column, one beside
+ * each row, and from level 3 one for each spot inside a square. Check holds
+ * the key up against the mudballs already fired, which stay on the wall
+ * where they hit; it says nothing about a mudball not yet thrown.
+ */
+class ZoombiniMudballKeyDialog : public GUI::Dialog {
+public:
+	ZoombiniMudballKeyDialog(ZoombiniMudballKey &key, bool spots, const Common::Array<ZoombiniMudballShot> &shots,
+							 Graphics::Surface *const (*pictures)[5])
+		: GUI::Dialog(0, 0, 1, 1), _key(key), _spots(spots), _shots(shots), _pictures(pictures) {
+		_title = new GUI::StaticTextWidget(this, 0, 0, 1, 1, Common::U32String("Mudball Wall: where does each mudball land?"), Graphics::kTextAlignCenter);
+		const char *const axisLabels[ZoombiniMudballKey::kAxisCount] = {"Rows go by", "Columns go by", "Spots go by"};
+		for (int axis = 0; axis < axisCount(); axis++) {
+			_axisLabels[axis] = new GUI::StaticTextWidget(this, 0, 0, 1, 1, Common::U32String(axisLabels[axis]), Graphics::kTextAlignLeft,
+														  Common::U32String(), GUI::ThemeEngine::kFontStyleNormal);
+			_settings[axis] = new GUI::PopUpWidget(this, 0, 0, 1, 1, Common::U32String(), kCmdKeySetting + axis);
+			_settings[axis]->appendEntry(Common::String("?"), 0xFF);
+			for (int setting = _spots ? 0 : 1; setting < 3; setting++)
+				_settings[axis]->appendEntry(Common::String(kSettingNames[setting]), setting);
+			for (int pos = 0; pos < 5; pos++) {
+				GUI::PicButtonWidget *header = new GUI::PicButtonWidget(this, 0, 0, 1, 1, false, Common::U32String(), kCmdKeyHeader + axis * 5 + pos);
+				header->setButtonDisplay(true);
+				_headers[axis][pos] = header;
+			}
+		}
+		_spotsNote = _spots ? new GUI::StaticTextWidget(this, 0, 0, 1, 1, Common::U32String("Inside each square, left to right:"), Graphics::kTextAlignLeft,
+														 Common::U32String(), GUI::ThemeEngine::kFontStyleNormal) : nullptr;
+		_shift = new GUI::PopUpWidget(this, 0, 0, 1, 1, Common::U32String(), kCmdKeyShift);
+		_shift->appendEntry(Common::String("Every row the same"), 0);
+		for (int n = 1; n <= 4; n++)
+			_shift->appendEntry(Common::String::format("Each row down, the columns move %d right", n), 0x10 + n);
+		if (_spots) {
+			for (int n = 1; n <= 4; n++)
+				_shift->appendEntry(Common::String::format("Each spot across, the rows move %d down", n), 0x20 + n);
+		}
+		for (int i = 0; i < kResultLineCount - 1; i++)
+			_results.push_back(new GUI::StaticTextWidget(this, 0, 0, 1, 1, Common::U32String(), Graphics::kTextAlignLeft,
+														 Common::U32String(), GUI::ThemeEngine::kFontStyleNormal));
+		_check = new GUI::ButtonWidget(this, 0, 0, 1, 1, Common::U32String("Check"), Common::U32String("Test the key on the mudballs already thrown"), kCmdKeyCheck);
+		_clear = new GUI::ButtonWidget(this, 0, 0, 1, 1, Common::U32String("Clear"), Common::U32String(), kCmdKeyClear);
+		_close = new GUI::ButtonWidget(this, 0, 0, 1, 1, Common::U32String("Close"), Common::U32String(), GUI::kCloseCmd);
+	}
+
+	void open() override {
+		GUI::Dialog::open();
+		showKey();
+	}
+
+	void reflowLayout() override {
+		const Metrics m;
+		const int cell = m.px(30);
+		const int labelW = g_gui.getStringWidth("Columns go by") + 2 * m.gap;
+		const int popupW = g_gui.getStringWidth("drop colour") + 3 * m.rowH;
+		const int shiftW = g_gui.getStringWidth("Each row down, the columns move 4 right") + 3 * m.rowH;
+		const int wallW = cell + m.gap + 5 * (cell + m.gap);
+		const int innerW = MAX(MAX(2 * (labelW + popupW) + 2 * m.gap, shiftW), MAX(wallW, 3 * m.buttonW + 2 * m.gap));
+		_w = 2 * m.margin + MAX(innerW, g_gui.getStringWidth("The red star with a blue drop landed in row 2, column 4, spot 3;") + m.gap);
+		const int settingRows = _spots ? 2 : 1;
+		const int spotsH = _spots ? m.lineH + m.gap + cell + m.gap : 0;
+		_h = 2 * m.margin + m.lineH + 2 * m.gap + settingRows * (m.rowH + m.gap) + m.gap + 6 * (cell + m.gap) + spotsH
+			+ m.gap + m.rowH + 2 * m.gap + (kResultLineCount - 1) * m.lineH + 2 * m.gap + m.rowH;
+		centreInOverlay(_w, _h, _x, _y);
+		const int innerFull = _w - 2 * m.margin;
+
+		int y = m.margin;
+		_title->setPos(m.margin, y);
+		_title->setSize(innerFull, m.lineH);
+		y += m.lineH + 2 * m.gap;
+		for (int axis = 0; axis < axisCount(); axis++) {
+			const int col = axis % 2, row = axis / 2;
+			const int x = m.margin + col * (labelW + popupW + 2 * m.gap);
+			const int ay = y + row * (m.rowH + m.gap);
+			_axisLabels[axis]->setPos(x, ay + (m.rowH - m.lineH) / 2);
+			_axisLabels[axis]->setSize(labelW, m.lineH);
+			_settings[axis]->setPos(x + labelW, ay);
+			_settings[axis]->setSize(popupW, m.rowH);
+		}
+		y += settingRows * (m.rowH + m.gap) + m.gap;
+		// The wall: column headings across the top, row headings down the side.
+		const int wallX = m.margin + (innerFull - wallW) / 2;
+		for (int pos = 0; pos < 5; pos++) {
+			_headers[ZoombiniMudballKey::kColumns][pos]->setPos(wallX + cell + m.gap + pos * (cell + m.gap), y);
+			_headers[ZoombiniMudballKey::kColumns][pos]->setSize(cell, cell);
+			_headers[ZoombiniMudballKey::kRows][pos]->setPos(wallX, y + (pos + 1) * (cell + m.gap));
+			_headers[ZoombiniMudballKey::kRows][pos]->setSize(cell, cell);
+		}
+		y += 6 * (cell + m.gap);
+		if (_spots) {
+			_spotsNote->setPos(m.margin, y);
+			_spotsNote->setSize(innerFull, m.lineH);
+			y += m.lineH + m.gap;
+			for (int pos = 0; pos < 5; pos++) {
+				_headers[ZoombiniMudballKey::kSpots][pos]->setPos(wallX + cell + m.gap + pos * (cell + m.gap), y);
+				_headers[ZoombiniMudballKey::kSpots][pos]->setSize(cell, cell);
+			}
+			y += cell + m.gap;
+		}
+		y += m.gap;
+		_shift->setPos(m.margin, y);
+		_shift->setSize(shiftW, m.rowH);
+		y += m.rowH + 2 * m.gap;
+		for (GUI::StaticTextWidget *line : _results) {
+			line->setPos(m.margin, y);
+			line->setSize(innerFull, m.lineH);
+			y += m.lineH;
+		}
+		const int footerY = _h - m.margin - m.rowH;
+		_check->setPos(m.margin, footerY);
+		_check->setSize(m.buttonW, m.rowH);
+		_clear->setPos(m.margin + m.buttonW + m.gap, footerY);
+		_clear->setSize(m.buttonW, m.rowH);
+		_close->setPos(_w - m.margin - m.buttonW, footerY);
+		_close->setSize(m.buttonW, m.rowH);
+		GUI::Dialog::reflowLayout();
+	}
+
+	void handleCommand(GUI::CommandSender *sender, uint32 cmd, uint32 data) override {
+		if (kCmdKeySetting <= cmd && cmd < kCmdKeySetting + static_cast<uint32>(axisCount())) {
+			const int axis = cmd - kCmdKeySetting;
+			const uint32 tag = _settings[axis]->getSelectedTag();
+			const int8 setting = tag < 3 ? static_cast<int8>(tag) : -1;
+			if (setting != _key._setting[axis]) {
+				// Headings of one setting mean nothing for another.
+				_key._setting[axis] = setting;
+				for (int pos = 0; pos < 5; pos++)
+					_key._headers[axis][pos] = -1;
+			}
+			edited();
+		} else if (kCmdKeyHeader <= cmd && cmd < kCmdKeyHeader + static_cast<uint32>(axisCount() * 5)) {
+			editHeader((cmd - kCmdKeyHeader) / 5, (cmd - kCmdKeyHeader) % 5);
+		} else if (cmd == kCmdKeyShift) {
+			const uint32 tag = _shift->getSelectedTag();
+			_key._shift = static_cast<ZoombiniMudballKey::Shift>(tag >> 4);
+			_key._shiftAmount = static_cast<byte>(MAX<uint32>(1, tag & 0xF));
+			edited();
+		} else if (cmd == kCmdKeyClear) {
+			_key.clear();
+			edited();
+		} else if (cmd == kCmdKeyCheck) {
+			setResults(check());
+		} else {
+			GUI::Dialog::handleCommand(sender, cmd, data);
+		}
+	}
+
+private:
+	int axisCount() const { return _spots ? 3 : 2; }
+
+	void editHeader(int axis, int pos) {
+		const int setting = _key._setting[axis];
+		if (setting < 0) {
+			Common::Array<Common::String> lines;
+			lines.push_back("First choose what this way of the wall goes by.");
+			setResults(lines);
+			return;
+		}
+		ZoombiniPicturePickDialog picker(Common::String::format("Which %s?", kSettingNames[setting]), _pictures[setting],
+										 kSettingValueNames[setting], 5, 0 <= _key._headers[axis][pos]);
+		picker.runModal();
+		const int result = picker.getResult();
+		if (result == ZoombiniPicturePickDialog::kCancelled)
+			return;
+		if (0 <= result) {
+			// A value heads one row or column only: take it from wherever else it was.
+			for (int other = 0; other < 5; other++) {
+				if (_key._headers[axis][other] == result)
+					_key._headers[axis][other] = -1;
+			}
+		}
+		_key._headers[axis][pos] = static_cast<int8>(result < 0 ? -1 : result);
+		edited();
+	}
+
+	void edited() {
+		showKey();
+		setResults(Common::Array<Common::String>());
+	}
+
+	void showKey() {
+		for (int axis = 0; axis < axisCount(); axis++) {
+			const int setting = _key._setting[axis];
+			_settings[axis]->setSelectedTag(setting < 0 ? 0xFF : setting);
+			for (int pos = 0; pos < 5; pos++) {
+				GUI::PicButtonWidget *header = _headers[axis][pos];
+				const int value = _key._headers[axis][pos];
+				Common::SharedPtr<Graphics::ManagedSurface> none;
+				header->setGfx(none, GUI::kPicButtonStateEnabled);
+				header->setEnabled(0 <= setting);
+				if (0 <= setting && 0 <= value) {
+					header->setTooltip(Common::U32String(kSettingValueNames[setting][value]));
+					if (_pictures[setting][value])
+						header->setGfx(_pictures[setting][value], GUI::kPicButtonStateEnabled, true);
+				} else {
+					header->setTooltip(Common::U32String(0 <= setting ? "Click to choose" : ""));
+				}
+			}
+		}
+		const uint32 shiftTag = _key._shift == ZoombiniMudballKey::kNoShift ? 0 : (_key._shift << 4) + _key._shiftAmount;
+		_shift->setSelectedTag(shiftTag);
+		g_gui.scheduleTopDialogRedraw();
+	}
+
+	void setResults(const Common::Array<Common::String> &lines) {
+		for (uint i = 0; i < _results.size(); i++)
+			_results[i]->setLabel(Common::U32String(i < lines.size() ? lines[i] : Common::String()));
+		g_gui.scheduleTopDialogRedraw();
+	}
+
+	Common::Array<Common::String> check() const {
+		Common::Array<Common::String> lines;
+		if (_shots.empty()) {
+			lines.push_back("No mudball has been thrown yet.");
+			lines.push_back("Throw a few, then check the key against where they landed.");
+			return lines;
+		}
+		uint placed = 0, right = 0;
+		const ZoombiniMudballShot *firstWrong = nullptr;
+		const ZoombiniMudballShot *firstUnplaced = nullptr;
+		int firstWrongPredicted = -1;
+		for (const ZoombiniMudballShot &shot : _shots) {
+			const int predicted = _key.predict(shot._values, _spots);
+			if (predicted < 0) {
+				if (!firstUnplaced)
+					firstUnplaced = &shot;
+				continue;
+			}
+			placed++;
+			if (predicted == shot._slot) {
+				right++;
+			} else if (!firstWrong) {
+				firstWrong = &shot;
+				firstWrongPredicted = predicted;
+			}
+		}
+		if (firstWrong) {
+			lines.push_back(Common::String::format("Your key places %u of the %u mudballs thrown where they landed.", right, _shots.size()));
+			Common::String what = describeMudball(firstWrong->_values, _spots);
+			what.setChar(toupper(what[0]), 0);
+			lines.push_back(Common::String::format("%s landed in %s;", what.c_str(), describeSlot(firstWrong->_slot, _spots).c_str()));
+			lines.push_back(Common::String::format("your key puts it in %s.", describeSlot(firstWrongPredicted, _spots).c_str()));
+			return lines;
+		}
+		if (placed == 0) {
+			lines.push_back("The key doesn't place any of the mudballs thrown yet.");
+			lines.push_back("Choose what rows and columns go by, then fill in the headings.");
+			return lines;
+		}
+		lines.push_back(Common::String::format("Every mudball your key places is where it landed: %u of %u.", right, _shots.size()));
+		if (firstUnplaced) {
+			Common::String what = describeMudball(firstUnplaced->_values, _spots);
+			lines.push_back(Common::String::format("The key doesn't say yet where %s goes.", what.c_str()));
+		}
+		return lines;
+	}
+
+	ZoombiniMudballKey &_key;
+	const bool _spots;
+	const Common::Array<ZoombiniMudballShot> &_shots;
+	Graphics::Surface *const (*_pictures)[5];
+	GUI::StaticTextWidget *_title;
+	GUI::StaticTextWidget *_axisLabels[ZoombiniMudballKey::kAxisCount] = {};
+	GUI::PopUpWidget *_settings[ZoombiniMudballKey::kAxisCount] = {};
+	GUI::PicButtonWidget *_headers[ZoombiniMudballKey::kAxisCount][5] = {};
+	GUI::StaticTextWidget *_spotsNote;
+	GUI::PopUpWidget *_shift;
+	Common::Array<GUI::StaticTextWidget *> _results;
+	GUI::ButtonWidget *_check;
+	GUI::ButtonWidget *_clear;
+	GUI::ButtonWidget *_close;
+};
+
 } // End of anonymous namespace
 
 void ZoombiniCliffsRule::clear() {
@@ -1245,6 +1630,66 @@ void runPizzaNotesDialog(MohawkEngine_Zoombini *vm, ZoombiniPizzaNotes &notes, i
 	}
 	freeSurfaces(trollPictures);
 	freeSurfaces(toppingPictures);
+}
+
+void ZoombiniMudballKey::clear() {
+	for (int axis = 0; axis < kAxisCount; axis++) {
+		_setting[axis] = -1;
+		for (int pos = 0; pos < 5; pos++)
+			_headers[axis][pos] = -1;
+	}
+	_shift = kNoShift;
+	_shiftAmount = 1;
+}
+
+int ZoombiniMudballKey::predict(const int16 values[3], bool spots) const {
+	int place[kAxisCount] = {0, 0, 0};
+	for (int axis = 0; axis < (spots ? 3 : 2); axis++) {
+		if (_setting[axis] < 0)
+			return -1;
+		place[axis] = -1;
+		for (int pos = 0; pos < 5; pos++) {
+			if (_headers[axis][pos] == values[_setting[axis]])
+				place[axis] = pos;
+		}
+		if (place[axis] < 0)
+			return -1;
+	}
+	// The headings describe the top row, or the first spot; the shift moves the rest.
+	if (_shift == kColumnsPerRow)
+		place[kColumns] = (place[kColumns] + _shiftAmount * place[kRows]) % 5;
+	else if (_shift == kRowsPerSpot && spots)
+		place[kRows] = (place[kRows] + _shiftAmount * place[kSpots]) % 5;
+	if (spots)
+		return place[kRows] * 25 + place[kColumns] * 5 + place[kSpots];
+	return place[kRows] * 5 + place[kColumns];
+}
+
+void runMudballKeyDialog(MohawkEngine_Zoombini *vm, ZoombiniMudballKey &key, bool spots,
+						 const Common::Array<ZoombiniMudballShot> &shots) {
+	byte palette[3 * 256];
+	grabGamePalette(palette);
+	Graphics::Surface *pictures[3][5] = {};
+	Common::Array<MohawkSurface *> frames = decodeFrames(vm->getResource(ID_TBMP, ZmbResource(ZmbResource::kPage, kMudballButtonsId)));
+	for (int setting = 0; setting < 3; setting++) {
+		for (int value = 0; value < 5; value++) {
+			const uint frame = kSettingFirstFrame[setting] + 2 * value;
+			if (frame < frames.size()) {
+				const Graphics::Surface *s = frames[frame]->getSurface();
+				pictures[setting][value] = toRgba(*s, Common::Rect(s->w, s->h), palette, true, s->w * 3 / 5, s->h * 3 / 5);
+			}
+		}
+	}
+	for (MohawkSurface *f : frames)
+		delete f;
+	{
+		ZoombiniMudballKeyDialog dialog(key, spots, shots, pictures);
+		PauseToken pause = vm->pauseEngine();
+		dialog.runModal();
+	}
+	for (int setting = 0; setting < 3; setting++)
+		for (int value = 0; value < 5; value++)
+			freeSurface(pictures[setting][value]);
 }
 
 } // End of namespace Mohawk

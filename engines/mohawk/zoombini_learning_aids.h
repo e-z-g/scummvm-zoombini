@@ -133,6 +133,55 @@ struct ZoombiniPizzaTasting {
 void runPizzaNotesDialog(MohawkEngine_Zoombini *vm, ZoombiniPizzaNotes &notes, int trollCount,
 						 const Common::Array<int> &toppings, const Common::Array<ZoombiniPizzaTasting> &tastings);
 
+/**
+ * The player's key to the Mudball Wall: which of the machine's settings
+ * (0 drop colour, 1 shape, 2 colour, as the machine numbers its button rows)
+ * the rows, columns and, from level 3, the spots inside a square go by, and
+ * which value heads each one. The shift says the column headings belong to the
+ * top row and each row down moves them right, or that the row headings
+ * belong to the first spot and each spot across moves them down; that is how
+ * levels 2 and 4 build their walls. Every option is offered at every level,
+ * so the tool does not say which level does what.
+ */
+struct ZoombiniMudballKey {
+	enum Axis {
+		kRows = 0,
+		kColumns = 1,
+		kSpots = 2,
+		kAxisCount = 3
+	};
+	enum Shift : byte {
+		kNoShift = 0,
+		/** Each row down, the columns move right. */
+		kColumnsPerRow = 1,
+		/** Each spot across, the rows move down. */
+		kRowsPerSpot = 2
+	};
+	int8 _setting[kAxisCount];
+	int8 _headers[kAxisCount][5];
+	Shift _shift = kNoShift;
+	byte _shiftAmount = 1;
+
+	ZoombiniMudballKey() { clear(); }
+	void clear();
+	/**
+	 * Where the key sends a mudball with machine settings @p values: the
+	 * wall's slot index (row * 5 + column, or row * 25 + column * 5 + spot
+	 * with spots), or -1 if the key does not yet say.
+	 */
+	int predict(const int16 values[3], bool spots) const;
+};
+
+/** A mudball the player has fired, and the wall slot it hit. */
+struct ZoombiniMudballShot {
+	int16 _values[3];
+	int16 _slot;
+};
+
+/** Let the player edit @p key, checked only against @p shots; @p spots is true from level 3. */
+void runMudballKeyDialog(MohawkEngine_Zoombini *vm, ZoombiniMudballKey &key, bool spots,
+						 const Common::Array<ZoombiniMudballShot> &shots);
+
 } // End of namespace Mohawk
 
 #endif

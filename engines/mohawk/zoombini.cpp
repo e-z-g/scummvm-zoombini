@@ -1177,7 +1177,7 @@ Common::KeymapArray MohawkEngine_Zoombini::initKeymaps(const char *target) {
 	}
 
 	// A ScummVM addition: the Allergic Cliffs rule and the Pizza Pass table.
-	act = new Action(MohawkMetaEngine_Zoombini::kActionPuzzleNotes, _c("Puzzle notes (Allergic Cliffs, Pizza Pass)", "zoombini-keymap"));
+	act = new Action(MohawkMetaEngine_Zoombini::kActionPuzzleNotes, _c("Puzzle notes (Allergic Cliffs, Pizza Pass, Mudball Wall)", "zoombini-keymap"));
 	act->setKeyEvent(KEYCODE_F3);
 	act->addDefaultInputMapping("F3");
 	shortcutKeymap->addAction(act);

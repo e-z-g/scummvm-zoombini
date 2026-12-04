@@ -22,6 +22,7 @@
 #ifndef MOHAWK_ZOOMBINI_PAGES_PUZZLE_NET_H
 #define MOHAWK_ZOOMBINI_PAGES_PUZZLE_NET_H
 
+#include "mohawk/zoombini_learning_aids.h"
 #include "mohawk/zoombini_pages/puzzle_base.h"
 
 namespace Mohawk {
@@ -60,6 +61,8 @@ public:
 	void initHelpPrompt() override;
 	/** Return the original Mudball Wall script-sound range priority. */
 	const ZoombiniPage::ScriptSoundPriorityRanges &getScriptSoundPriorityRanges() const override;
+	/** Open the player's key to the wall, checked against the mudballs fired so far. */
+	bool openLearningAid() override;
 
 protected:
 	/** Mudball Wall actions accepted by the built-in debug console and keyboard dispatcher. */
@@ -659,6 +662,8 @@ private:
 
 	/** Last occupied entry in the shot-history arrays, or -1 before the first shot. */
 	int16 _lastShotFeatureIdx = -1;
+	/** The player's F3 key to the wall (a ScummVM addition), cleared with each new wall. */
+	ZoombiniMudballKey _mudballKey;
 
 	// --- Animation state machine ---
 

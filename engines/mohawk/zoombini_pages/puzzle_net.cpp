@@ -135,6 +135,7 @@ void ZoombiniPuzzleNet::initStates() {
 	_shotMissedTarget = false;
 	_partialSuccessNarrationPending = false;
 	_lastShotFeatureIdx = -1;
+	_mudballKey.clear();
 	_selectedTargetSlotIdx = -1;
 	_selectorSetupPendingCount = 0;
 	_selectorRevealStartPending = false;
@@ -1232,6 +1233,31 @@ void ZoombiniPuzzleNet::generateTraitRules() {
 		_axisSelectorPermutationIdx = _vm->_rnd->getRandomNumber(0, 5);
 	else
 		_axisSelectorPermutationIdx = 0;
+}
+
+bool ZoombiniPuzzleNet::openLearningAid() {
+	// The shot history keeps each mudball's settings and where it hit; the
+	// slot is the one whose position the shot came to rest at.
+	const bool spots = kPuzzleLevel3 <= _puzzleLevel;
+	Common::Array<ZoombiniMudballShot> shots;
+	for (int16 i = 0; i <= _lastShotFeatureIdx && i < ARRAYSIZE(_shotHistoryPositions); i++) {
+		ZoombiniMudballShot shot;
+		shot._slot = -1;
+		for (int16 slot = 0; slot < _totalSlotCount; slot++) {
+			const Common::Point &pos = spots ? kSlotPositionsHigh[slot] : kSlotPositionsLow[slot];
+			if (pos == _shotHistoryPositions[i]) {
+				shot._slot = slot;
+				break;
+			}
+		}
+		if (shot._slot < 0)
+			continue;
+		for (int k = 0; k < 3; k++)
+			shot._values[k] = _shotSelectorValues[i][k];
+		shots.push_back(shot);
+	}
+	runMudballKeyDialog(_vm, _mudballKey, spots, shots);
+	return true;
 }
 
 int16 ZoombiniPuzzleNet::findTargetSlotForSelection() {
